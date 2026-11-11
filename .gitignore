@@ -1,0 +1,29 @@
+
+# All datasets
+data/
+
+# ZIP and large files
+*.zip
+*.csv
+*.json
+*.xlsx
+
+# Python environment
+venv/
+env/
+__pycache__/
+*.pyc
+
+# Model files
+*.pkl
+*.joblib
+
+# Jupyter
+.ipynb_checkpoints/
+
+# VS Code
+.vscode/
+
+# System files
+.DS_Store
+Thumbs.db
