@@ -33,9 +33,8 @@ def analyze_csv(file_path):
 # JSON DATASET ANALYSIS
 def analyze_json(file_path):
 
-    print("\n" + "=" * 65)
     print("FILE:", os.path.basename(file_path))
-    print("=" * 65)
+    
 
     try:
         with open(file_path, "r", encoding="utf-8") as f:
