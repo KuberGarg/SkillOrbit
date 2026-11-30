@@ -1,0 +1,10 @@
+streamlit
+mysql-connector-python
+werkzeug
+pymupdf
+python-docx
+pandas
+numpy
+scikit-learn
+plotly
+spacy
