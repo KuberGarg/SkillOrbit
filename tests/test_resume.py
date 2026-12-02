@@ -1,42 +1,34 @@
 import sys
 from pathlib import Path
 
-# Add SkillOrbit root directory to Python path
-ROOT_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT_DIR))
+BASE_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE_DIR))
 
+from features.resume.resume_service import extract_text
 from features.resume.resume_analyzer import analyze_resume
 
-sample_resume = """
-Rahul Sharma
+# resume path
+RESUME_PATH = BASE_DIR / "tests" / "sample_resumes" / "sample_resume.pdf"
 
-Email: rahul.sharma@gmail.com
-Phone: +91 9876543210
+if not RESUME_PATH.exists():
+    print("Resume file not found!")
+    exit()
 
-EDUCATION
-B.Tech Computer Science
+# Extract text from PDF
+text = extract_text(RESUME_PATH)
 
-SKILLS
-Python, SQL, Machine Learning, Power BI
-Communication, Teamwork
+if not text:
+    print("No readable text found!")
+    exit()
 
-PROJECTS
-Customer Churn Prediction
-Student Management System
+print("\nRESUME TEXT EXTRACTION SUCCESSFUL")
 
-CERTIFICATIONS
-Python for Data Science
 
-EXPERIENCE
-Data Science Intern at ABC Company
-Worked with Python and Pandas.
-"""
+result = analyze_resume(text)
 
-result = analyze_resume(sample_resume)
-
-print("\nRESUME ANALYSIS\n")
+print("\nRESUME ANALYSIS ")
 
 for key, value in result.items():
-    print(key, ":", value)
+    print(f"\n{key.replace('_', ' ').title()}:")
+    print(value)
 
-print("\nTEST COMPLETED")

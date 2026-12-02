@@ -1,77 +1,163 @@
 import streamlit as st
-from features.student_profile.profile_service import register_student,login_student
+from features.student_profile.profile_service import *
+from features.resume.resume_service import upload_resume, save_resume_data
+from features.resume.resume_analyzer import analyze_resume
+
 
 def show_profile_form():
-    st.title("SkillOrbit - Student Account")
+    st.title("🎓 SkillOrbit")
 
     if "student" not in st.session_state:
-        st.session_state.student=None
+        st.session_state.student = None
+    if "resume_data" not in st.session_state:
+        st.session_state.resume_data = None
 
-    if st.session_state.student:
-        student=st.session_state.student
-        st.success(f"Welcome, {student['full_name']}!")
-        st.write("Student ID:",student["student_id"])
+    # Login and registration
+    if not st.session_state.student:
+        tab1, tab2 = st.tabs(["Register", "Login"])
 
-        if st.button("Logout"):
-            st.session_state.student=None
-            st.rerun()
-        return
+        with tab1:
+            with st.form("register"):
+                name = st.text_input("Full Name")
+                email = st.text_input("Email")
+                password = st.text_input("Password", type="password")
+                confirm = st.text_input("Confirm Password", type="password")
 
-    register_tab,login_tab=st.tabs(["Register","Login"])
-
-    with register_tab:
-        st.subheader("Create Student Account")
-
-        with st.form("registration_form"):
-            full_name=st.text_input("Full Name")
-            email=st.text_input("Email")
-            phone=st.text_input("Phone")
-            city=st.text_input("City")
-            college_name=st.text_input("College Name")
-            degree=st.selectbox("Degree",["B.Tech","BCA","MCA","B.Sc","M.Sc","Other"])
-            branch=st.text_input("Branch")
-            current_year=st.selectbox("Current Year",[1,2,3,4])
-            cgpa=st.number_input("CGPA",min_value=0.0,max_value=10.0,step=0.1)
-            password=st.text_input("Password",type="password")
-            confirm_password=st.text_input("Confirm Password",type="password")
-
-            submit=st.form_submit_button("Register")
-
-            if submit:
-                if not all([full_name,email,phone,city,college_name,branch,password]):
-                    st.error("Please fill all required fields")
-                elif "@" not in email or "." not in email:
-                    st.error("Enter a valid email address")
-                elif len(password)<8:
-                    st.error("Password must contain at least 8 characters")
-                elif password!=confirm_password:
-                    st.error("Passwords do not match")
-                else:
-                    success,message=register_student(
-                        full_name,email,phone,city,college_name,
-                        degree,branch,current_year,cgpa,password
-                    )
-                    if success:
-                        st.success(message)
+                if st.form_submit_button("Register"):
+                    if not all([name, email, password, confirm]):
+                        st.error("Fill all fields.")
+                    elif len(password) < 8 or password != confirm:
+                        st.error("Check your password.")
                     else:
-                        st.error(message)
+                        ok, msg = register_student(name, email, password)
+                        (st.success if ok else st.error)(msg)
 
-    with login_tab:
-        st.subheader("Student Login")
+        with tab2:
+            with st.form("login"):
+                email = st.text_input("Email", key="email")
+                password = st.text_input("Password", type="password", key="password")
 
-        with st.form("login_form"):
-            email=st.text_input("Email Address",key="login_email")
-            password=st.text_input("Password",type="password",key="login_password")
-            submit=st.form_submit_button("Login")
-
-            if submit:
-                if not email or not password:
-                    st.error("Enter email and password")
-                else:
-                    student,message=login_student(email,password)
+                if st.form_submit_button("Login"):
+                    student, msg = login_student(email, password)
                     if student:
-                        st.session_state.student=student
-                        st.success(message)
+                        st.session_state.student = student
                         st.rerun()
                     else:
-                        st.error(message)
+                        st.error(msg)
+        return
+
+    sid = st.session_state.student["student_id"]
+
+    with st.sidebar:
+        st.title("🎓 SkillOrbit")
+        st.caption(f"Welcome, {st.session_state.student['full_name']}")
+
+        page = st.radio("Dashboard", [
+            "Overview", "My Profile", "Resume Analyzer",
+            "Skills & Projects", "Career Preferences"
+        ])
+
+        if st.button("Logout"):
+            st.session_state.student = None
+            st.session_state.resume_data = None
+            st.rerun()
+
+    # Overview
+    if page == "Overview":
+        profile = get_profile(sid)
+        st.header(f"Welcome, {profile['full_name']}! 👋")
+        st.info("Complete your profile and upload your resume to get started.")
+        c1, c2 = st.columns(2)
+        c1.metric("Student ID", sid)
+        c2.metric("Profile", "Active")
+
+    # My Profile
+    elif page == "My Profile":
+        st.header("👤 My Profile")
+        p = get_profile(sid)
+
+        with st.form("profile_form"):
+            name = st.text_input("Full Name", p["full_name"] or "")
+            email = st.text_input("Email", p["email"] or "", disabled=True)
+            phone = st.text_input("Phone", p["phone"] or "")
+            city = st.text_input("City", p["city"] or "")
+            college = st.text_input("College", p["college_name"] or "")
+            degree = st.text_input("Degree", p["degree"] or "")
+            branch = st.text_input("Branch", p["branch"] or "")
+            year = st.number_input("Current Year", 1, 6, p["current_year"] or 1)
+            cgpa = st.number_input("CGPA", 0.0, 10.0, float(p["cgpa"] or 0))
+
+            if st.form_submit_button("Save Profile"):
+                data = {
+                    "name": name, "phone": phone, "city": city,
+                    "college": college, "degree": degree,
+                    "branch": branch, "year": year, "cgpa": cgpa
+                }
+                ok, msg = update_profile(sid, data)
+                (st.success if ok else st.error)(msg)
+
+    # Resume Analyzer
+    elif page == "Resume Analyzer":
+        st.header("📄 Resume Analyzer")
+        file = st.file_uploader("Upload PDF or DOCX", type=["pdf", "docx"])
+
+        if st.button("Upload and Analyze"):
+            if file:
+                ok, msg, text = upload_resume(file, sid)
+                if ok:
+                    st.session_state.resume_data = analyze_resume(text)
+                    st.success(msg)
+                else:
+                    st.error(msg)
+
+        if st.session_state.resume_data:
+            d = st.session_state.resume_data
+            with st.form("resume_form"):
+                name = st.text_input("Name", d["name"])
+                phone = st.text_input("Phone", d["phone"])
+                technical = st.text_area("Technical Skills", "\n".join(d["technical_skills"]))
+                soft = st.text_area("Soft Skills", "\n".join(d["soft_skills"]))
+                projects = st.text_area("Projects", "\n".join(d["projects"]))
+                certs = st.text_area("Certifications", "\n".join(d["certifications"]))
+
+                if st.form_submit_button("Save Resume Information"):
+                    updated = {
+                        "name": name, "phone": phone,
+                        "technical_skills": [x.strip() for x in technical.splitlines() if x.strip()],
+                        "soft_skills": [x.strip() for x in soft.splitlines() if x.strip()],
+                        "projects": [x.strip() for x in projects.splitlines() if x.strip()],
+                        "certifications": [x.strip() for x in certs.splitlines() if x.strip()]
+                    }
+                    ok, msg = save_resume_data(sid, updated)
+                    if ok:
+                        st.session_state.resume_data = updated
+                        st.success(msg)
+                    else:
+                        st.error(msg)
+
+    # Skills and Projects
+    elif page == "Skills & Projects":
+        st.header("💡 Skills & Projects")
+        r = get_student_records(sid)
+
+        with st.form("records_form"):
+            technical = st.text_area("Technical Skills", "\n".join(
+                [x for x in r["skills"]]
+            ))
+            soft = st.text_area("Soft Skills")
+            projects = st.text_area("Projects", "\n".join(r["projects"]))
+            certs = st.text_area("Certifications", "\n".join(r["certifications"]))
+
+            if st.form_submit_button("Save Changes"):
+                data = {
+                    "technical": [x.strip() for x in technical.splitlines() if x.strip()],
+                    "soft": [x.strip() for x in soft.splitlines() if x.strip()],
+                    "projects": [x.strip() for x in projects.splitlines() if x.strip()],
+                    "certifications": [x.strip() for x in certs.splitlines() if x.strip()]
+                }
+                ok, msg = update_student_records(sid, data)
+                (st.success if ok else st.error)(msg)
+
+    elif page == "Career Preferences":
+        st.header("🎯 Career Preferences")
+        st.info("Career preferences management is our next feature.")
