@@ -102,9 +102,17 @@ def get_student_records(sid):
     con = create_connection()
     cur = con.cursor(dictionary=True)
     try:
-        result = {}
+        result = {"technical": [], "soft": [], "projects": [], "certifications": []}
+
+        cur.execute(
+            "SELECT skill_name,skill_type FROM student_skills WHERE student_id=%s",
+            (sid,)
+        )
+        for row in cur.fetchall():
+            key = "technical" if row["skill_type"] == "Technical" else "soft"
+            result[key].append(row["skill_name"])
+
         for key, table, column in [
-            ("skills", "student_skills", "skill_name"),
             ("projects", "student_projects", "project_name"),
             ("certifications", "student_certifications", "certification_name")
         ]:
@@ -113,6 +121,7 @@ def get_student_records(sid):
                 (sid,)
             )
             result[key] = [row["name"] for row in cur.fetchall()]
+
         return result
     finally:
         cur.close()
@@ -124,11 +133,13 @@ def update_student_records(sid, data):
     cur = con.cursor()
     try:
         cur.execute("DELETE FROM student_skills WHERE student_id=%s", (sid,))
+
         for skill in data["technical"]:
             cur.execute(
                 "INSERT INTO student_skills (student_id,skill_name,skill_type) VALUES (%s,%s,'Technical')",
                 (sid, skill)
             )
+
         for skill in data["soft"]:
             cur.execute(
                 "INSERT INTO student_skills (student_id,skill_name,skill_type) VALUES (%s,%s,'Soft')",
@@ -151,6 +162,58 @@ def update_student_records(sid, data):
 
         con.commit()
         return True, "Information updated successfully!"
+    except Exception as e:
+        con.rollback()
+        return False, str(e)
+    finally:
+        cur.close()
+        con.close()
+
+
+# CAREER PREFERENCES
+
+def get_preferences(sid):
+    con = create_connection()
+    cur = con.cursor(dictionary=True)
+    try:
+        cur.execute(
+            "SELECT * FROM career_preferences WHERE student_id=%s LIMIT 1",
+            (sid,)
+        )
+        return cur.fetchone() or {}
+    finally:
+        cur.close()
+        con.close()
+
+
+def save_preferences(sid, domain, role, location, work):
+    con = create_connection()
+    cur = con.cursor()
+    try:
+        cur.execute(
+            "SELECT preference_id FROM career_preferences WHERE student_id=%s LIMIT 1",
+            (sid,)
+        )
+        row = cur.fetchone()
+
+        if row:
+            cur.execute("""
+                UPDATE career_preferences
+                SET preferred_domain=%s, preferred_role=%s,
+                    preferred_location=%s, work_preference=%s
+                WHERE preference_id=%s
+            """, (domain, role, location, work, row[0]))
+        else:
+            cur.execute("""
+                INSERT INTO career_preferences
+                (student_id,preferred_domain,preferred_role,
+                 preferred_location,work_preference)
+                VALUES (%s,%s,%s,%s,%s)
+            """, (sid, domain, role, location, work))
+
+        con.commit()
+        return True, "Career preferences saved!"
+
     except Exception as e:
         con.rollback()
         return False, str(e)
