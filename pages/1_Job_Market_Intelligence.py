@@ -4,81 +4,102 @@ from pathlib import Path
 
 st.set_page_config(page_title="Job Market Intelligence", page_icon="📊", layout="wide")
 
-BASE = Path(__file__).resolve().parents[1] / "reports" / "analysis"
+DATA = Path(__file__).resolve().parents[1] / "data/processed/linkedin_jobs_with_skills.csv"
 
 @st.cache_data
-def load(file):
-    return pd.read_csv(BASE / file)
+def load_data():
+    return pd.read_csv(DATA, usecols=[
+        "job_id", "title", "company_name", "location",
+        "formatted_work_type", "formatted_experience_level",
+        "extracted_skills"
+    ])
 
-roles = load("top_job_roles.csv")
-companies = load("top_hiring_companies.csv")
-locations = load("top_job_locations.csv")
-skills = load("top_technical_skills.csv")
-employment = load("employment_type_distribution.csv")
-experience = load("experience_level_distribution.csv")
+df = load_data()
 
 st.title("📊 Job Market Intelligence")
-st.caption("Explore job-market trends from LinkedIn job postings.")
-
-# KPIs
-cols = st.columns(4)
-for col, label, value in zip(cols,
-    ["Total Jobs", "Unique Roles", "Companies", "Locations"],
-    ["123,842", "71,531", "24,417", "8,526"]):
-    col.metric(label, value)
+st.caption("Explore and compare real-world job-market trends.")
 
 # Filters
 st.sidebar.header("Filters")
-r = st.sidebar.multiselect("Job Roles", roles["Job Role"], default=roles["Job Role"])
-l = st.sidebar.multiselect("Locations", locations["Location"], default=locations["Location"])
+roles = sorted(df["title"].dropna().unique())
+locations = sorted(df["location"].dropna().unique())
+
+selected_roles = st.sidebar.multiselect("Job Roles", roles)
+selected_locations = st.sidebar.multiselect("Locations", locations)
+
+filtered = df.copy()
+
+if selected_roles:
+    filtered = filtered[filtered["title"].isin(selected_roles)]
+
+if selected_locations:
+    filtered = filtered[filtered["location"].isin(selected_locations)]
+
+# KPIs
+st.subheader("Market Overview")
+c1, c2, c3, c4 = st.columns(4)
+
+c1.metric("Total Jobs", f"{len(filtered):,}")
+c2.metric("Job Roles", f"{filtered['title'].nunique():,}")
+c3.metric("Companies", f"{filtered['company_name'].nunique():,}")
+c4.metric("Locations", f"{filtered['location'].nunique():,}")
+
+st.divider()
 
 # Job roles
-st.header("💼 Job Role Analysis")
-c1, c2 = st.columns(2)
-with c1:
-    st.bar_chart(roles[roles["Job Role"].isin(r)].set_index("Job Role")["Job Count"], horizontal=True)
-with c2:
-    st.dataframe(roles[roles["Job Role"].isin(r)], use_container_width=True, hide_index=True)
+st.header("💼 Top Job Roles")
+role_data = filtered["title"].value_counts().head(15)
+st.bar_chart(role_data, horizontal=True)
 
 # Companies
 st.header("🏢 Top Hiring Companies")
-c1, c2 = st.columns(2)
-with c1:
-    st.bar_chart(companies.head(10).set_index("Company")["Job Postings"], horizontal=True)
-with c2:
-    st.dataframe(companies, use_container_width=True, hide_index=True)
+company_data = filtered["company_name"].value_counts().head(15)
+st.bar_chart(company_data, horizontal=True)
 
 # Skills
 st.header("🛠️ Technical Skill Demand")
-c1, c2 = st.columns(2)
-with c1:
-    st.bar_chart(skills.head(15).set_index("Technical Skill")["Job Postings"], horizontal=True)
-with c2:
-    st.dataframe(skills, use_container_width=True, hide_index=True)
+
+soft_skills = ["communication", "leadership", "problem solving"]
+
+skill_data = (
+    filtered[["job_id", "extracted_skills"]]
+    .dropna()
+    .assign(skill=lambda x: x["extracted_skills"].str.split(","))
+    .explode("skill")
+)
+
+skill_data["skill"] = skill_data["skill"].str.strip().str.lower()
+skill_data = skill_data[~skill_data["skill"].isin(soft_skills)]
+skill_data = skill_data.drop_duplicates(["job_id", "skill"])
+
+skill_counts = skill_data["skill"].value_counts().head(20)
+st.bar_chart(skill_counts, horizontal=True)
 
 # Locations
-st.header("📍 Location Analysis")
-c1, c2 = st.columns(2)
-with c1:
-    st.bar_chart(locations[locations["Location"].isin(l)].set_index("Location")["Job Postings"], horizontal=True)
-with c2:
-    st.dataframe(locations[locations["Location"].isin(l)], use_container_width=True, hide_index=True)
+st.header("📍 Top Job Locations")
+location_data = filtered["location"].value_counts().head(15)
+st.bar_chart(location_data, horizontal=True)
 
-# Employment
-st.header("📋 Employment Type")
-c1, c2 = st.columns(2)
-with c1:
-    st.bar_chart(employment.set_index("Employment Type")["Job Postings"])
-with c2:
-    st.dataframe(employment, use_container_width=True, hide_index=True)
+# Employment type
+st.header("📋 Employment Type Comparison")
+work_data = filtered["formatted_work_type"].value_counts()
+st.bar_chart(work_data)
 
-# Experience
-st.header("🎓 Experience Level")
-c1, c2 = st.columns(2)
-with c1:
-    st.bar_chart(experience.set_index("Experience Level")["Job Postings"])
-with c2:
-    st.dataframe(experience, use_container_width=True, hide_index=True)
+# Experience level
+st.header("🎓 Experience Level Comparison")
+experience_data = filtered["formatted_experience_level"].value_counts()
+st.bar_chart(experience_data)
 
+# Detailed comparison
 st.divider()
+st.header("📑 Filtered Job Data")
+st.dataframe(filtered, use_container_width=True, hide_index=True)
+
+st.download_button(
+    "Download Filtered Data",
+    filtered.to_csv(index=False),
+    "filtered_jobs.csv",
+    "text/csv"
+)
+
 st.caption("SkillOrbit | Job Market Intelligence")
