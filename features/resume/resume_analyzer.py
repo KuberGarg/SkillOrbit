@@ -7,29 +7,32 @@ TECHNICAL_SKILLS = ["python", "java", "c++", "sql", "mysql", "machine learning",
 
 SOFT_SKILLS = ["communication", "leadership", "teamwork", "problem solving", "critical thinking", "time management", "adaptability", "creativity", "decision making"]
 
+HEADINGS = ["education", "skills", "technical skills", "soft skills", "projects", "certifications", "certificates", "experience", "work experience", "internships", "achievements", "summary", "profile"]
+
+
 def extract_email(text):
-    emails = re.findall(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b', text)
-    return emails[0] if emails else ""
+    result = re.findall(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b', text)
+    return result[0] if result else ""
+
 
 def extract_phone(text):
-    phones = re.findall(r'(?<!\w)(?:\+?\d{1,3}[-.\s]?)?\d{10}(?!\d)', text)
-    return phones[0].strip() if phones else ""
+    result = re.findall(r'(?<!\w)(?:\+?\d{1,3}[-.\s]?)?(?:\d[-.\s]?){10}(?!\d)', text)
+    return result[0].strip() if result else ""
+
 
 def extract_name(text):
-    doc = nlp(text[:10000])
-    for ent in doc.ents:
-        if ent.label_ == "PERSON" and len(ent.text.split()) <= 4:
-            return ent.text.strip()
-        
     for line in text.splitlines()[:8]:
         line = line.strip()
-        if line and len(line.split()) <= 4 and not re.search(r'[@\d]', line) and not any(w in line.lower() for w in ["resume", "curriculum vitae", "email", "phone"]):
-            return line
+        if line and len(line.split()) <= 4 and not re.search(r'[@\d]', line):
+            doc = nlp(line)
+            if any(e.label_ == "PERSON" for e in doc.ents):
+                return line
+
     return ""
 
 
 def extract_education(text):
-    patterns = [r'\bB\.?\s?Tech\b', r'\bM\.?\s?Tech\b', r'\bBCA\b', r'\bMCA\b', r'\bB\.?\s?Sc\b', r'\bM\.?\s?Sc\b', r'\bMBA\b', r'\bPh\.?D\b', r'\bBBA\b']
+    patterns = [r'\bB\.?\s?Tech\b', r'\bM\.?\s?Tech\b', r'\bBCA\b', r'\bMCA\b', r'\bB\.?\s?Sc\b', r'\bM\.?\s?Sc\b', r'\bMBA\b', r'\bPh\.?D\b', r'\bBBA\b', r'\bB\.?\s?E\b', r'\bM\.?\s?E\b', r'\bB\.?\s?Com\b', r'\bM\.?\s?Com\b']
     return list(dict.fromkeys(m for p in patterns for m in re.findall(p, text, re.I)))
 
 
@@ -41,29 +44,28 @@ def extract_skills(text):
 
 
 def extract_section(text, section_names):
-    headings = ["education", "skills", "technical skills", "soft skills", "projects", "certifications", "certificates", "experience", "work experience", "achievements", "internships", "summary", "profile"]
-    collecting, result = False, []
+    result, collecting = [], False
 
     for line in text.splitlines():
         clean = line.strip()
-        if not clean:
-            continue
         heading = clean.lower().strip(" :#-*0123456789.")
+
         if heading in section_names:
             collecting = True
-            continue
-        
-        if heading in headings:
+        elif heading in HEADINGS:
             collecting = False
-        if collecting:
+        elif collecting and clean:
             result.append(clean)
+
     return result
+
 
 def analyze_resume(text):
     if not isinstance(text, str) or not text.strip():
-        return {k: [] if k in ["education", "technical_skills", "soft_skills", "projects", "certifications", "experience"] else "" for k in ["name", "email", "phone", "education", "technical_skills", "soft_skills", "projects", "certifications", "experience"]}
+        return {"name": "", "email": "", "phone": "", "education": [], "technical_skills": [], "soft_skills": [], "projects": [], "certifications": [], "experience": []}
 
     technical, soft = extract_skills(text)
+
     return {
         "name": extract_name(text),
         "email": extract_email(text),

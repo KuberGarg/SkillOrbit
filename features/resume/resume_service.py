@@ -10,38 +10,45 @@ RESUME_DIR = BASE_DIR / "storage" / "resumes"
 MAX_SIZE = 5 * 1024 * 1024
 
 
-# Extract text from PDF and DOCX
 def extract_text(file_path):
     extension = Path(file_path).suffix.lower()
     text = ""
 
-    if extension == ".pdf":
-        with fitz.open(file_path) as pdf:
-            for page in pdf:
-                text += page.get_text() + "\n"
+    try:
+        if extension == ".pdf":
+            with fitz.open(file_path) as pdf:
+                text = "\n".join(page.get_text() for page in pdf)
 
-    elif extension == ".docx":
-        document = Document(file_path)
-        for paragraph in document.paragraphs:
-            text += paragraph.text + "\n"
+        elif extension == ".docx":
+            doc = Document(file_path)
+            parts = [p.text for p in doc.paragraphs]
+
+            for table in doc.tables:
+                for row in table.rows:
+                    parts.append(" ".join(cell.text for cell in row.cells))
+
+            text = "\n".join(parts)
+
+    except Exception:
+        return ""
 
     return text.strip()
 
 
-# Upload resume
 def upload_resume(uploaded_file, student_id):
     extension = Path(uploaded_file.name).suffix.lower()
 
     if extension not in [".pdf", ".docx"]:
         return False, "Only PDF and DOCX files allowed", None
 
-    if uploaded_file.size > MAX_SIZE:
-        return False, "File size must be below 5 MB", None
+    if uploaded_file.size == 0 or uploaded_file.size > MAX_SIZE:
+        return False, "File must be below 5 MB and not empty", None
 
     RESUME_DIR.mkdir(parents=True, exist_ok=True)
+    file_path = RESUME_DIR / f"{uuid.uuid4().hex}{extension}"
 
-    saved_name = f"{uuid.uuid4().hex}{extension}"
-    file_path = RESUME_DIR / saved_name
+    connection = None
+    cursor = None
 
     try:
         with open(file_path, "wb") as file:
@@ -50,45 +57,40 @@ def upload_resume(uploaded_file, student_id):
         text = extract_text(file_path)
 
         if not text:
-            os.remove(file_path)
-            return False, "No readable text found", None
+            return False, "No readable text found in resume", None
 
         connection = create_connection()
 
         if not connection:
-            os.remove(file_path)
             return False, "Database connection failed", None
 
         cursor = connection.cursor()
-
         cursor.execute(
             """INSERT INTO student_resumes
             (student_id, file_name, file_path)
             VALUES (%s, %s, %s)""",
-            (
-                student_id,
-                uploaded_file.name,
-                str(file_path.relative_to(BASE_DIR))
-            )
+            (student_id, uploaded_file.name,
+             str(file_path.relative_to(BASE_DIR)))
         )
 
         connection.commit()
-
         return True, "Resume uploaded successfully", text
 
     except Exception as e:
-        if file_path.exists():
-            os.remove(file_path)
+        if connection:
+            connection.rollback()
         return False, str(e), None
 
     finally:
-        if "cursor" in locals():
+        if cursor:
             cursor.close()
-        if "connection" in locals() and connection:
+        if connection:
             connection.close()
 
+        if file_path.exists() and not connection:
+            file_path.unlink()
 
-# Save reviewed resume information
+
 def save_resume_data(student_id, data):
     connection = create_connection()
 
@@ -98,19 +100,17 @@ def save_resume_data(student_id, data):
     cursor = connection.cursor()
 
     try:
-        # Update student information
         cursor.execute(
-            """UPDATE students
-            SET full_name=%s, phone=%s
-            WHERE student_id=%s""",
+            "UPDATE students SET full_name=%s, phone=%s WHERE student_id=%s",
             (data["name"], data["phone"], student_id)
         )
 
-        # Update skills
-        cursor.execute(
-            "DELETE FROM student_skills WHERE student_id=%s",
-            (student_id,)
-        )
+        for table in ["student_skills", "student_projects",
+                      "student_certifications"]:
+            cursor.execute(
+                f"DELETE FROM {table} WHERE student_id=%s",
+                (student_id,)
+            )
 
         for skill in data["technical_skills"]:
             cursor.execute(
@@ -128,31 +128,17 @@ def save_resume_data(student_id, data):
                 (student_id, skill)
             )
 
-        # Update projects
-        cursor.execute(
-            "DELETE FROM student_projects WHERE student_id=%s",
-            (student_id,)
-        )
-
         for project in data["projects"]:
             cursor.execute(
                 """INSERT INTO student_projects
-                (student_id, project_name)
-                VALUES (%s, %s)""",
+                (student_id, project_name) VALUES (%s, %s)""",
                 (student_id, project)
             )
-
-        # Update certifications
-        cursor.execute(
-            "DELETE FROM student_certifications WHERE student_id=%s",
-            (student_id,)
-        )
 
         for cert in data["certifications"]:
             cursor.execute(
                 """INSERT INTO student_certifications
-                (student_id, certification_name)
-                VALUES (%s, %s)""",
+                (student_id, certification_name) VALUES (%s, %s)""",
                 (student_id, cert)
             )
 
