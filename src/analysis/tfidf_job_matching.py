@@ -15,7 +15,6 @@ def run_matching(resume_index=0):
     resume_text = str(resumes.iloc[resume_index]["Resume"])
 
     jobs["description"] = jobs["description"].fillna("").astype(str)
-
     valid_jobs = jobs[jobs["description"].str.strip() != ""].copy()
 
     vectorizer = TfidfVectorizer(
@@ -26,43 +25,36 @@ def run_matching(resume_index=0):
     )
 
     job_vectors = vectorizer.fit_transform(valid_jobs["description"])
-
     resume_vector = vectorizer.transform([resume_text])
 
-    similarity_scores = cosine_similarity(
-        resume_vector,
-        job_vectors
+    scores = cosine_similarity(
+        resume_vector, job_vectors
     ).flatten()
 
-    valid_jobs["tfidf_score"] = similarity_scores * 100
+    valid_jobs["tfidf_score"] = scores * 100
 
     results = valid_jobs[
         [
-            "job_id",
-            "company_name",
-            "title",
-            "location",
-            "job_posting_url",
-            "application_url",
-            "tfidf_score"
+            "job_id", "company_name", "title", "location",
+            "job_posting_url", "application_url", "tfidf_score"
         ]
     ].copy()
 
     results = results.sort_values(
-        by="tfidf_score",
-        ascending=False
+        "tfidf_score", ascending=False
     )
 
     results["tfidf_score"] = results["tfidf_score"].round(2)
+
+    return results.reset_index(drop=True)
+
+
+if __name__ == "__main__":
+    results = run_matching()
 
     results.to_csv(
         DATA / "tfidf_job_matching_results.csv",
         index=False
     )
 
-    print("\nTop 10 TF-IDF Job Recommendations:\n")
     print(results.head(10).to_string(index=False))
-
-
-if __name__ == "__main__":
-    run_matching()
