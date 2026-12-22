@@ -5,9 +5,10 @@ from features.resume.resume_service import upload_resume, save_resume_data
 from features.resume.resume_analyzer import analyze_resume
 
 
-def show_profile_form():
+def show_auth_page():
 
     st.title("🎓 SkillOrbit")
+    st.subheader("Your AI-powered Internship & Job Matching Platform")
 
     if "student" not in st.session_state:
         st.session_state.student = None
@@ -15,79 +16,62 @@ def show_profile_form():
     if "resume_data" not in st.session_state:
         st.session_state.resume_data = None
 
-    # REGISTER AND LOGIN
-    if not st.session_state.student:
+    tab1, tab2 = st.tabs(["Register", "Login"])
 
-        tab1, tab2 = st.tabs(["Register", "Login"])
+    with tab1:
+        with st.form("register"):
+            name = st.text_input("Full Name")
+            email = st.text_input("Email")
+            password = st.text_input("Password", type="password")
+            confirm = st.text_input("Confirm Password", type="password")
 
-        with tab1:
-            with st.form("register"):
-                name = st.text_input("Full Name")
-                email = st.text_input("Email")
-                password = st.text_input("Password", type="password")
-                confirm = st.text_input("Confirm Password", type="password")
+            if st.form_submit_button("Register"):
+                if not all([name, email, password, confirm]):
+                    st.error("Fill all fields.")
+                elif len(password) < 8 or password != confirm:
+                    st.error("Check your password.")
+                else:
+                    ok, msg = register_student(name, email, password)
+                    (st.success if ok else st.error)(msg)
 
-                if st.form_submit_button("Register"):
-                    if not all([name, email, password, confirm]):
-                        st.error("Fill all fields.")
-                    elif len(password) < 8 or password != confirm:
-                        st.error("Check your password.")
-                    else:
-                        ok, msg = register_student(name, email, password)
-                        (st.success if ok else st.error)(msg)
+    with tab2:
+        with st.form("login"):
+            email = st.text_input("Email", key="login_email")
+            password = st.text_input(
+                "Password", type="password", key="login_password"
+            )
 
-        with tab2:
-            with st.form("login"):
-                email = st.text_input("Email", key="email")
-                password = st.text_input("Password", type="password", key="password")
+            if st.form_submit_button("Login"):
+                student, msg = login_student(email, password)
 
-                if st.form_submit_button("Login"):
-                    student, msg = login_student(email, password)
+                if student:
+                    st.session_state.student = student
+                    st.rerun()
+                else:
+                    st.error(msg)
 
-                    if student:
-                        st.session_state.student = student
-                        st.rerun()
-                    else:
-                        st.error(msg)
 
-        return
+def show_resume_profile():
+
+    if not st.session_state.get("student"):
+        st.warning("Please login first.")
+        st.stop()
 
     sid = st.session_state.student["student_id"]
 
-    # SIDEBAR
-    with st.sidebar:
-        st.title("🎓 SkillOrbit")
-        st.caption(f"Welcome, {st.session_state.student['full_name']}")
+    st.title("📄 Resume & Profile")
+    st.caption("Manage your personal information, resume and career preferences.")
 
-        page = st.radio("Dashboard", [
-            "Overview",
-            "My Profile",
-            "Resume Analyzer",
-            "Skills & Projects",
-            "Career Preferences"
-        ])
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "Personal Profile",
+        "Resume Analyzer",
+        "Skills & Projects",
+        "Career Preferences"
+    ])
 
-        if st.button("Logout"):
-            st.session_state.student = None
-            st.session_state.resume_data = None
-            st.rerun()
+    # PERSONAL PROFILE
+    with tab1:
 
-    # OVERVIEW
-    if page == "Overview":
-
-        profile = get_profile(sid)
-
-        st.header(f"Welcome, {profile['full_name']}! 👋")
-        st.info("Complete your profile and upload your resume to get started.")
-
-        c1, c2 = st.columns(2)
-        c1.metric("Student ID", sid)
-        c2.metric("Profile", "Active")
-
-    # MY PROFILE
-    elif page == "My Profile":
-
-        st.header("👤 My Profile")
         p = get_profile(sid)
 
         with st.form("profile_form"):
@@ -99,8 +83,12 @@ def show_profile_form():
             college = st.text_input("College", p["college_name"] or "")
             degree = st.text_input("Degree", p["degree"] or "")
             branch = st.text_input("Branch", p["branch"] or "")
-            year = st.number_input("Current Year", 1, 6, p["current_year"] or 1)
-            cgpa = st.number_input("CGPA", 0.0, 10.0, float(p["cgpa"] or 0))
+            year = st.number_input(
+                "Current Year", 1, 6, p["current_year"] or 1
+            )
+            cgpa = st.number_input(
+                "CGPA", 0.0, 10.0, float(p["cgpa"] or 0)
+            )
 
             if st.form_submit_button("Save Profile"):
 
@@ -119,9 +107,9 @@ def show_profile_form():
                 (st.success if ok else st.error)(msg)
 
     # RESUME ANALYZER
-    elif page == "Resume Analyzer":
+    with tab2:
 
-        st.header("📄 Resume Analyzer")
+        st.subheader("Upload and Analyze Your Resume")
 
         file = st.file_uploader(
             "Upload PDF or DOCX",
@@ -138,8 +126,10 @@ def show_profile_form():
                     st.success(msg)
                 else:
                     st.error(msg)
+            else:
+                st.warning("Please select a resume first.")
 
-        if st.session_state.resume_data:
+        if st.session_state.get("resume_data"):
 
             d = st.session_state.resume_data
 
@@ -196,31 +186,26 @@ def show_profile_form():
                         st.error(msg)
 
     # SKILLS AND PROJECTS
-    elif page == "Skills & Projects":
+    with tab3:
 
-        st.header("💡 Skills & Projects")
         r = get_student_records(sid)
 
         with st.form("records_form"):
 
             technical = st.text_area(
-                "Technical Skills",
-                "\n".join(r["technical"])
+                "Technical Skills", "\n".join(r["technical"])
             )
 
             soft = st.text_area(
-                "Soft Skills",
-                "\n".join(r["soft"])
+                "Soft Skills", "\n".join(r["soft"])
             )
 
             projects = st.text_area(
-                "Projects",
-                "\n".join(r["projects"])
+                "Projects", "\n".join(r["projects"])
             )
 
             certs = st.text_area(
-                "Certifications",
-                "\n".join(r["certifications"])
+                "Certifications", "\n".join(r["certifications"])
             )
 
             if st.form_submit_button("Save Changes"):
@@ -244,30 +229,32 @@ def show_profile_form():
                 (st.success if ok else st.error)(msg)
 
     # CAREER PREFERENCES
-    elif page == "Career Preferences":
-
-        st.header("🎯 Career Preferences")
-        st.write("Set your career goals to get relevant job recommendations.")
+    with tab4:
 
         p = get_preferences(sid)
 
-        domains = ["Data Science","Machine Learning","AI","Web Development","Data Analytics","Other"]
+        domains = [
+            "Data Science", "Machine Learning", "AI",
+            "Web Development", "Data Analytics", "Other"
+        ]
+
         options = ["Any", "Remote", "On-site", "Hybrid"]
 
         with st.form("career_form"):
+
             domain = st.selectbox(
-                "Preferred Domain",domains,
+                "Preferred Domain",
+                domains,
                 index=domains.index(p["preferred_domain"])
-                if p.get("preferred_domain") in domains else 0)
+                if p.get("preferred_domain") in domains else 0
+            )
 
             role = st.text_input(
-                "Preferred Job Role",
-                p.get("preferred_role", "")
+                "Preferred Job Role", p.get("preferred_role", "")
             )
 
             location = st.text_input(
-                "Preferred Location",
-                p.get("preferred_location", "")
+                "Preferred Location", p.get("preferred_location", "")
             )
 
             work = st.selectbox(
