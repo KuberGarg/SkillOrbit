@@ -69,8 +69,11 @@ def upload_resume(uploaded_file, student_id):
             """INSERT INTO student_resumes
             (student_id, file_name, file_path)
             VALUES (%s, %s, %s)""",
-            (student_id, uploaded_file.name,
-             str(file_path.relative_to(BASE_DIR)))
+            (
+                student_id,
+                uploaded_file.name,
+                str(file_path.relative_to(BASE_DIR))
+            )
         )
 
         connection.commit()
@@ -91,6 +94,48 @@ def upload_resume(uploaded_file, student_id):
             file_path.unlink()
 
 
+def get_latest_resume_text(student_id):
+    connection = create_connection()
+
+    if not connection:
+        return None
+
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT file_path
+            FROM student_resumes
+            WHERE student_id = %s
+            ORDER BY uploaded_at DESC
+            LIMIT 1
+            """,
+            (student_id,)
+        )
+
+        result = cursor.fetchone()
+
+        if not result:
+            return None
+
+        file_path = BASE_DIR / result[0]
+
+        if not file_path.exists():
+            return None
+
+        text = extract_text(file_path)
+
+        return text if text else None
+
+    except Exception:
+        return None
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
 def save_resume_data(student_id, data):
     connection = create_connection()
 
@@ -105,8 +150,11 @@ def save_resume_data(student_id, data):
             (data["name"], data["phone"], student_id)
         )
 
-        for table in ["student_skills", "student_projects",
-                      "student_certifications"]:
+        for table in [
+            "student_skills",
+            "student_projects",
+            "student_certifications"
+        ]:
             cursor.execute(
                 f"DELETE FROM {table} WHERE student_id=%s",
                 (student_id,)

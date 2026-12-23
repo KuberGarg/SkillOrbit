@@ -6,19 +6,23 @@ import pandas as pd
 import numpy as np
 
 from pathlib import Path
+from sentence_transformers import SentenceTransformer
 
-# Project root
 BASE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BASE))
 
 from database.connection import create_connection
+from features.resume.resume_service import get_latest_resume_text
 
 
 DATA = BASE / "data" / "processed"
 
 JOB_FILE = DATA / "linkedin_jobs_standardized.csv"
-SEMANTIC_FILE = DATA / "semantic_job_matching_results.csv"
+EMBEDDING_FILE = DATA / "job_embeddings.npy"
 OUTPUT_FILE = DATA / "hybrid_job_recommendations.csv"
+
+MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+
 
 def load_student(student_id):
 
@@ -81,7 +85,11 @@ def load_student(student_id):
 def parse_skills(value):
 
     if isinstance(value, list):
-        return [str(x).strip().lower() for x in value if str(x).strip()]
+        return [
+            str(x).strip().lower()
+            for x in value
+            if str(x).strip()
+        ]
 
     if pd.isna(value) or not str(value).strip():
         return []
@@ -124,7 +132,6 @@ def calculate_skill_score(student_skills, job_skills):
     return round(score, 2), matched, missing
 
 
-
 def calculate_education_score(degree, branch, description):
 
     if not degree and not branch:
@@ -132,8 +139,6 @@ def calculate_education_score(degree, branch, description):
 
     text = str(description).lower()
 
-    # No clearly stated education requirement:
-    # treat it as unknown/neutral.
     education_terms = [
         "bachelor", "master", "phd", "doctorate",
         "degree required", "degree in",
@@ -158,9 +163,15 @@ def calculate_education_score(degree, branch, description):
 
     if branch:
         branch_terms = {
-            "computer science": ["computer science", "computer engineering"],
-            "information technology": ["information technology", "computer science"],
-            "electronics": ["electronics", "electrical engineering"],
+            "computer science": [
+                "computer science", "computer engineering"
+            ],
+            "information technology": [
+                "information technology", "computer science"
+            ],
+            "electronics": [
+                "electronics", "electrical engineering"
+            ],
             "mechanical": ["mechanical engineering"]
         }
 
@@ -194,6 +205,7 @@ def calculate_experience_score(experience_level):
 
     return 70
 
+
 def calculate_preference_score(job, preferences):
 
     scores = []
@@ -202,7 +214,6 @@ def calculate_preference_score(job, preferences):
     description = str(job.get("description", "")).lower()
     location = str(job.get("location", "")).lower()
 
-    # Preferred role
     role = preferences.get("preferred_role")
 
     if role:
@@ -215,7 +226,6 @@ def calculate_preference_score(job, preferences):
         else:
             scores.append(30)
 
-    # Preferred domain
     domain = preferences.get("preferred_domain")
 
     if domain:
@@ -226,7 +236,6 @@ def calculate_preference_score(job, preferences):
         else:
             scores.append(30)
 
-    # Preferred location
     preferred_location = preferences.get("preferred_location")
 
     if preferred_location:
@@ -241,7 +250,6 @@ def calculate_preference_score(job, preferences):
         else:
             scores.append(40)
 
-    # Work preference
     work = preferences.get("work_preference", "Any")
 
     if work and str(work).lower() != "any":
@@ -265,6 +273,52 @@ def calculate_preference_score(job, preferences):
     return round(np.mean(scores), 2) if scores else 70
 
 
+def calculate_personalized_semantic_scores(resume_text, job_embeddings):
+
+    print("\nLoading Sentence Transformer model...")
+
+    model = SentenceTransformer(MODEL_NAME)
+
+    print("Generating personalized resume embedding...")
+
+    resume_embedding = model.encode(
+        [resume_text],
+        convert_to_numpy=True,
+        normalize_embeddings=True
+    )
+
+    job_embeddings = np.asarray(job_embeddings, dtype=np.float32)
+
+    if resume_embedding.shape[1] != job_embeddings.shape[1]:
+        raise ValueError("Resume and job embedding dimensions do not match.")
+
+    print("Calculating semantic similarity...")
+
+    job_norms = np.linalg.norm(job_embeddings, axis=1, keepdims=True)
+
+    job_norms[job_norms == 0] = 1
+
+    normalized_jobs = job_embeddings / job_norms
+
+    similarities = np.dot(
+        normalized_jobs,
+        resume_embedding[0]
+    )
+
+    min_score = similarities.min()
+    max_score = similarities.max()
+
+    if max_score == min_score:
+        semantic_scores = np.full(len(similarities), 100.0)
+    else:
+        semantic_scores = (
+            (similarities - min_score)
+            / (max_score - min_score)
+        ) * 100
+
+    return semantic_scores
+
+
 def generate_recommendations(student_id):
 
     print("\nLoading student information...")
@@ -283,32 +337,38 @@ def generate_recommendations(student_id):
     print("Technical skills:", len(student_skills))
     print("Academic projects:", len(projects))
 
-    print("\nLoading job datasets...")
+    print("\nRetrieving student's latest resume...")
+
+    resume_text = get_latest_resume_text(student_id)
+
+    if not resume_text:
+        raise ValueError(
+            "No readable uploaded resume found. Please upload a resume first."
+        )
+
+    print("Resume retrieved successfully.")
+
+    print("\nLoading job dataset and embeddings...")
 
     jobs = pd.read_csv(JOB_FILE)
-    semantic = pd.read_csv(SEMANTIC_FILE)
 
-    jobs = jobs.merge(
-        semantic[["job_id", "semantic_score"]],
-        on="job_id",
-        how="inner"
-    )
+    job_embeddings = np.load(EMBEDDING_FILE)
+
+    if len(jobs) != len(job_embeddings):
+        raise ValueError(
+            "Job dataset and embedding counts do not match. "
+            "Check that both files were generated from the same job dataset."
+        )
 
     print("Jobs available:", len(jobs))
 
-    # Normalize semantic scores to 0-100
-    min_score = jobs["semantic_score"].min()
-    max_score = jobs["semantic_score"].max()
+    semantic_scores = calculate_personalized_semantic_scores(
+        resume_text,
+        job_embeddings
+    )
 
-    if max_score == min_score:
-        jobs["semantic_similarity"] = 100
-    else:
-        jobs["semantic_similarity"] = (
-            (jobs["semantic_score"] - min_score)
-            / (max_score - min_score)
-        ) * 100
+    jobs["semantic_similarity"] = semantic_scores
 
-    # Job skills
     jobs["job_skills"] = jobs["standardized_skills"].apply(
         parse_skills
     )
@@ -403,6 +463,9 @@ def generate_recommendations(student_id):
 
     print("\nTotal recommendations:", len(result))
     print("Saved:", OUTPUT_FILE)
+
+    return result
+
 
 if __name__ == "__main__":
 
