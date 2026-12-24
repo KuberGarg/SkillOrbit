@@ -295,7 +295,6 @@ def calculate_personalized_semantic_scores(resume_text, job_embeddings):
     print("Calculating semantic similarity...")
 
     job_norms = np.linalg.norm(job_embeddings, axis=1, keepdims=True)
-
     job_norms[job_norms == 0] = 1
 
     normalized_jobs = job_embeddings / job_norms
@@ -343,52 +342,54 @@ def generate_recommendations(student_id):
 
     if not resume_text:
         raise ValueError(
-            "No readable uploaded resume found. Please upload a resume first."
+            "No readable resume found. Please upload a resume first."
         )
 
     print("Resume retrieved successfully.")
 
-    print("\nLoading job dataset and embeddings...")
+    print("\nLoading job dataset...")
 
     jobs = pd.read_csv(JOB_FILE)
+
+    print("Total jobs:", len(jobs))
+
+    print("\nLoading job embeddings...")
 
     job_embeddings = np.load(EMBEDDING_FILE)
 
     if len(jobs) != len(job_embeddings):
         raise ValueError(
-            "Job dataset and embedding counts do not match. "
-            "Check that both files were generated from the same job dataset."
+            "Job dataset and embeddings have different row counts."
         )
-
-    print("Jobs available:", len(jobs))
 
     semantic_scores = calculate_personalized_semantic_scores(
         resume_text,
         job_embeddings
     )
 
-    jobs["semantic_similarity"] = semantic_scores
+    jobs["semantic_score"] = semantic_scores
 
-    jobs["job_skills"] = jobs["standardized_skills"].apply(
-        parse_skills
-    )
+    print("\nCalculating hybrid matching scores...")
 
     results = []
 
-    print("\nCalculating hybrid scores...")
+    degree = academic.get("degree", "")
+    branch = academic.get("branch", "")
 
-    for _, job in jobs.iterrows():
+    for index, job in jobs.iterrows():
+
+        job_skills = parse_skills(job.get("standardized_skills", ""))
 
         skill_score, matched, missing = calculate_skill_score(
             student_skills,
-            job["job_skills"]
+            job_skills
         )
 
-        semantic_score = job["semantic_similarity"]
+        semantic_score = float(job["semantic_score"])
 
         education_score = calculate_education_score(
-            academic.get("degree"),
-            academic.get("branch"),
+            degree,
+            branch,
             job.get("description", "")
         )
 
@@ -410,61 +411,56 @@ def generate_recommendations(student_id):
         )
 
         results.append({
-
-            "job_id": job["job_id"],
-            "company_name": job["company_name"],
-            "title": job["title"],
-            "location": job["location"],
-
-            "skill_score": skill_score,
+            "student_id": student_id,
+            "rank": 0,
+            "job_id": job.get("job_id"),
+            "company_name": job.get("company_name"),
+            "title": job.get("title"),
+            "location": job.get("location"),
+            "skill_score": round(skill_score, 2),
             "semantic_score": round(semantic_score, 2),
             "education_score": education_score,
             "experience_score": experience_score,
             "preference_score": preference_score,
-
             "hybrid_score": round(hybrid_score, 2),
-
             "matched_skills": ", ".join(matched),
             "missing_skills": ", ".join(missing),
-
             "job_posting_url": job.get("job_posting_url"),
             "application_url": job.get("application_url")
         })
 
-    result = pd.DataFrame(results)
+    result_df = pd.DataFrame(results)
 
-    result = result.sort_values(
-        "hybrid_score",
+    result_df = result_df.sort_values(
+        by="hybrid_score",
         ascending=False
     ).reset_index(drop=True)
 
-    result.insert(
-        0,
-        "recommendation_rank",
-        range(1, len(result) + 1)
-    )
+    result_df["rank"] = range(1, len(result_df) + 1)
 
-    result.to_csv(OUTPUT_FILE, index=False)
+    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-    print("\nHybrid Recommendation Results")
+    result_df.to_csv(OUTPUT_FILE, index=False)
+
+    print("\nPersonalized recommendations generated successfully.")
+    print("Total recommendations:", len(result_df))
+    print("Saved to:", OUTPUT_FILE)
+
+    print("\nTop 10 Recommended Jobs:")
 
     print(
-        result[
+        result_df[
             [
-                "recommendation_rank",
+                "rank",
                 "company_name",
                 "title",
-                "skill_score",
-                "semantic_score",
+                "location",
                 "hybrid_score"
             ]
         ].head(10).to_string(index=False)
     )
 
-    print("\nTotal recommendations:", len(result))
-    print("Saved:", OUTPUT_FILE)
-
-    return result
+    return result_df
 
 
 if __name__ == "__main__":
@@ -474,9 +470,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "student_id",
         type=int,
-        help="MySQL student ID"
+        help="Student ID"
     )
 
     args = parser.parse_args()
 
-    generate_recommendations(args.student_id)
+    try:
+        generate_recommendations(args.student_id)
+
+    except Exception as error:
+        print("\nRecommendation generation failed:")
+        print(error)
+        sys.exit(1)
