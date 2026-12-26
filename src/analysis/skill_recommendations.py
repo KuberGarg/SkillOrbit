@@ -1,9 +1,7 @@
 import pandas as pd
 from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-
 DATA = ROOT / "data" / "processed"
 
 INPUT_FILE = DATA / "skill_gap_summary.csv"
@@ -74,20 +72,21 @@ LEARNING_GUIDE = {
 }
 
 
-def generate_recommendations():
+def generate_recommendations(gaps=None):
 
     print("Loading skill gap report...")
 
-    if not INPUT_FILE.exists():
-        raise FileNotFoundError(
-            "Skill gap summary not found. Run Day 14 analysis first."
-        )
+    if gaps is None:
 
-    gaps = pd.read_csv(INPUT_FILE)
+        if not INPUT_FILE.exists():
+            raise FileNotFoundError(
+                "Skill gap summary not found. Run skill gap analysis first."
+            )
+
+        gaps = pd.read_csv(INPUT_FILE)
 
     if gaps.empty:
-        print("No missing skills found.")
-        return
+        return pd.DataFrame()
 
     recommendations = []
 
@@ -138,7 +137,8 @@ def generate_recommendations():
 
     result.drop(columns=["priority_rank"], inplace=True)
 
-    result.to_csv(OUTPUT_FILE, index=False)
+    if gaps is None:
+        result.to_csv(OUTPUT_FILE, index=False)
 
     print("\nPERSONALIZED SKILL RECOMMENDATIONS")
     print("=" * 60)
@@ -146,9 +146,14 @@ def generate_recommendations():
     print(result.head(15).to_string(index=False))
 
     print("\nTotal skills recommended:", len(result))
-    print("Saved:", OUTPUT_FILE)
+
+    return result
 
 
 if __name__ == "__main__":
 
-    generate_recommendations()
+    result = generate_recommendations()
+
+    if not result.empty:
+        result.to_csv(OUTPUT_FILE, index=False)
+        print("Saved:", OUTPUT_FILE)
