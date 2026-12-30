@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+from pathlib import Path
 
 from features.student_profile.profile import (
     show_auth_page,
@@ -13,17 +14,247 @@ st.set_page_config(
     layout="wide"
 )
 
+BASE_DIR = Path(__file__).resolve().parent
+
 
 # ---------------- DASHBOARD ----------------
 
 def dashboard(student):
 
+    student_id = student["student_id"]
+
     st.title("🎓 Dashboard")
+
     st.header(f"Welcome, {student['full_name']}!")
 
-    st.info(
-        "Your personalized career dashboard is coming together."
+    st.write(
+        "Your personalized overview of jobs, career readiness "
+        "and skill development."
     )
+
+    st.divider()
+
+    # Student information
+
+    st.subheader("Your Profile")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Student ID",
+        student_id
+    )
+
+    col2.metric(
+        "Name",
+        student.get("full_name", "Student")
+    )
+
+    col3.metric(
+        "Location",
+        student.get("city") or "Not provided"
+    )
+
+    st.divider()
+
+    # Job recommendation information
+
+    st.subheader("💼 Job Matching Overview")
+
+    recommendations = st.session_state.get(
+        f"job_recommendations_{student_id}"
+    )
+
+    if recommendations is None:
+
+        recommendations_file = (
+            BASE_DIR / "data" / "processed"
+            / "hybrid_job_recommendations.csv"
+        )
+
+        if recommendations_file.exists():
+
+            try:
+
+                saved = pd.read_csv(recommendations_file)
+
+                if "student_id" in saved.columns:
+
+                    recommendations = saved[
+                        saved["student_id"] == student_id
+                    ].copy()
+
+            except Exception:
+                recommendations = None
+
+    if recommendations is not None and not recommendations.empty:
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Recommended Jobs",
+            f"{len(recommendations):,}"
+        )
+
+        col2.metric(
+            "Average Match",
+            f"{recommendations['hybrid_score'].mean():.2f}%"
+        )
+
+        col3.metric(
+            "Best Match",
+            f"{recommendations['hybrid_score'].max():.2f}%"
+        )
+
+        st.caption(
+            "Your recommendations are generated using your resume, "
+            "skills, education and career preferences."
+        )
+
+    else:
+
+        st.info(
+            "You haven't generated job recommendations yet. "
+            "Visit Explore Jobs to find suitable opportunities."
+        )
+
+    st.divider()
+
+    # Career readiness
+
+    st.subheader("📊 Career Readiness")
+
+    analysis = st.session_state.get(
+        f"career_analysis_{student_id}"
+    )
+
+    if analysis is not None:
+
+        metrics = analysis["metrics"]
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Skill Coverage",
+            f"{metrics['coverage']:.2f}%"
+        )
+
+        col2.metric(
+            "Skill Gap",
+            f"{metrics['gap']:.2f}%"
+        )
+
+        col3.metric(
+            "Jobs Analyzed",
+            f"{metrics['jobs_analyzed']:,}"
+        )
+
+        st.progress(
+            max(0.0, min(1.0, metrics["coverage"] / 100))
+        )
+
+        st.caption(
+            "Your skill coverage indicates how well your current "
+            "skills match the requirements of analyzed jobs."
+        )
+
+    else:
+
+        st.info(
+            "Your career readiness report is not available yet. "
+            "Visit Career Analysis to run your skill gap analysis."
+        )
+
+    st.divider()
+
+    # Learning roadmap
+
+    st.subheader("🚀 Skill Development Overview")
+
+    if analysis is not None:
+
+        gaps = analysis["summary"]
+
+        if gaps.empty:
+
+            st.success(
+                "No skill gaps were identified in the analyzed jobs."
+            )
+
+        else:
+
+            col1, col2 = st.columns(2)
+
+            col1.metric(
+                "Skills to Improve",
+                len(gaps)
+            )
+
+            col2.metric(
+                "High Priority Skills",
+                int((gaps["priority"] == "High").sum())
+            )
+
+            st.write("Your top skills to improve:")
+
+            for _, row in gaps.head(5).iterrows():
+
+                st.write(
+                    f"• **{row['missing_skill'].title()}** "
+                    f"— {row['priority']} Priority"
+                )
+
+            st.caption(
+                "Visit Skill Development to view your complete "
+                "personalized learning roadmap."
+            )
+
+    else:
+
+        st.info(
+            "Run Career Analysis first to unlock your personalized "
+            "skill development recommendations."
+        )
+
+    st.divider()
+
+    # Navigation shortcuts
+
+    st.subheader("⚡ Quick Navigation")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        st.page_link(
+            PAGES[1],
+            label="Explore Jobs",
+            icon="💼",
+            use_container_width=True
+        )
+
+        st.page_link(
+            PAGES[2],
+            label="Resume & Profile",
+            icon="📄",
+            use_container_width=True
+        )
+
+    with col2:
+
+        st.page_link(
+            PAGES[3],
+            label="Career Analysis",
+            icon="📊",
+            use_container_width=True
+        )
+
+        st.page_link(
+            PAGES[4],
+            label="Skill Development",
+            icon="🚀",
+            use_container_width=True
+        )
 
 
 # ---------------- EXPLORE JOBS ----------------
@@ -87,10 +318,7 @@ def explore_jobs(student):
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric(
-        "Total Jobs",
-        f"{len(recommendations):,}"
-    )
+    col1.metric("Total Jobs", f"{len(recommendations):,}")
 
     col2.metric(
         "Average Match Score",
@@ -110,9 +338,7 @@ def explore_jobs(student):
 
     with col1:
 
-        search_role = st.text_input(
-            "Search Job Title"
-        )
+        search_role = st.text_input("Search Job Title")
 
     with col2:
 
@@ -148,9 +374,7 @@ def explore_jobs(student):
 
     st.subheader("Recommended Jobs")
 
-    st.caption(
-        f"Showing {len(filtered):,} matching jobs"
-    )
+    st.caption(f"Showing {len(filtered):,} matching jobs")
 
     st.dataframe(
         filtered.head(100),
@@ -205,10 +429,7 @@ def career_analysis():
 
     student_id = st.session_state.student["student_id"]
 
-    if st.button(
-        "Run My Career Analysis",
-        type="primary"
-    ):
+    if st.button("Run My Career Analysis", type="primary"):
 
         try:
 
@@ -256,20 +477,9 @@ def career_analysis():
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric(
-        "Skill Coverage",
-        f"{metrics['coverage']:.2f}%"
-    )
-
-    col2.metric(
-        "Skill Gap",
-        f"{metrics['gap']:.2f}%"
-    )
-
-    col3.metric(
-        "Jobs Analyzed",
-        f"{metrics['jobs_analyzed']:,}"
-    )
+    col1.metric("Skill Coverage", f"{metrics['coverage']:.2f}%")
+    col2.metric("Skill Gap", f"{metrics['gap']:.2f}%")
+    col3.metric("Jobs Analyzed", f"{metrics['jobs_analyzed']:,}")
 
     st.progress(
         max(0.0, min(1.0, metrics["coverage"] / 100))
@@ -277,20 +487,9 @@ def career_analysis():
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric(
-        "Required Skills",
-        f"{metrics['total_required']:,}"
-    )
-
-    col2.metric(
-        "Matched Skills",
-        f"{metrics['matched']:,}"
-    )
-
-    col3.metric(
-        "Missing Skills",
-        f"{metrics['missing']:,}"
-    )
+    col1.metric("Required Skills", f"{metrics['total_required']:,}")
+    col2.metric("Matched Skills", f"{metrics['matched']:,}")
+    col3.metric("Missing Skills", f"{metrics['missing']:,}")
 
     st.divider()
 
@@ -330,20 +529,9 @@ def career_analysis():
 
         col1, col2, col3 = st.columns(3)
 
-        col1.metric(
-            "High Priority",
-            int(priority_counts["High"])
-        )
-
-        col2.metric(
-            "Medium Priority",
-            int(priority_counts["Medium"])
-        )
-
-        col3.metric(
-            "Low Priority",
-            int(priority_counts["Low"])
-        )
+        col1.metric("High Priority", int(priority_counts["High"]))
+        col2.metric("Medium Priority", int(priority_counts["Medium"]))
+        col3.metric("Low Priority", int(priority_counts["Low"]))
 
     st.divider()
 
@@ -456,10 +644,7 @@ def skill_development():
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric(
-        "Skills to Improve",
-        len(recommendations)
-    )
+    col1.metric("Skills to Improve", len(recommendations))
 
     col2.metric(
         "High Priority",
@@ -484,7 +669,6 @@ def skill_development():
     for _, row in recommendations.iterrows():
 
         priority = row["priority"]
-
         icon = priority_icons.get(priority, "⚪")
 
         with st.expander(
@@ -498,17 +682,14 @@ def skill_development():
             with col1:
 
                 st.markdown("**Learning Focus**")
-
                 st.write(row["learning_focus"])
 
                 st.markdown("**Estimated Duration**")
-
                 st.info(row["estimated_learning_time"])
 
             with col2:
 
                 st.markdown("**Recommended Project**")
-
                 st.write(row["recommended_project"])
 
                 st.markdown("**Job Market Demand**")
@@ -542,6 +723,46 @@ def explore_jobs_page():
     explore_jobs(st.session_state.student)
 
 
+PAGES = [
+
+    st.Page(
+        dashboard_page,
+        title="Dashboard",
+        url_path="dashboard",
+        icon="🎓",
+        default=True
+    ),
+
+    st.Page(
+        explore_jobs_page,
+        title="Explore Jobs",
+        url_path="explore-jobs",
+        icon="💼"
+    ),
+
+    st.Page(
+        resume_profile,
+        title="Resume & Profile",
+        url_path="resume-profile",
+        icon="📄"
+    ),
+
+    st.Page(
+        career_analysis,
+        title="Career Analysis",
+        url_path="career-analysis",
+        icon="📊"
+    ),
+
+    st.Page(
+        skill_development,
+        title="Skill Development",
+        url_path="skill-development",
+        icon="🚀"
+    )
+]
+
+
 # ---------------- MAIN ----------------
 
 def main():
@@ -554,45 +775,6 @@ def main():
 
         student = st.session_state.student
 
-        pages = [
-
-            st.Page(
-                dashboard_page,
-                title="Dashboard",
-                url_path="dashboard",
-                icon="🎓",
-                default=True
-            ),
-
-            st.Page(
-                explore_jobs_page,
-                title="Explore Jobs",
-                url_path="explore-jobs",
-                icon="💼"
-            ),
-
-            st.Page(
-                resume_profile,
-                title="Resume & Profile",
-                url_path="resume-profile",
-                icon="📄"
-            ),
-
-            st.Page(
-                career_analysis,
-                title="Career Analysis",
-                url_path="career-analysis",
-                icon="📊"
-            ),
-
-            st.Page(
-                skill_development,
-                title="Skill Development",
-                url_path="skill-development",
-                icon="🚀"
-            )
-        ]
-
         with st.sidebar:
 
             st.title("🎓 SkillOrbit")
@@ -601,17 +783,14 @@ def main():
                 f"Welcome, {student['full_name']}"
             )
 
-            if st.button(
-                "Logout",
-                use_container_width=True
-            ):
+            if st.button("Logout", use_container_width=True):
 
                 st.session_state.student = None
                 st.session_state.resume_data = None
 
                 st.rerun()
 
-        navigation = st.navigation(pages)
+        navigation = st.navigation(PAGES)
 
         navigation.run()
 
